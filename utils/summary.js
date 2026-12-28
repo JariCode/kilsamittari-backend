@@ -103,7 +103,9 @@ function laskeKeskiarvot(koonnit) {
 
   // Kuluvan vuoden päivien määrä
   const vuodenAlku = new Date(nyt.getFullYear(), 0, 1);
-  const vuodenPaiva = Math.floor((nyt - vuodenAlku) / 86400000) + 1;
+  // Verrataan keskiyön hetkiä ja pyöristetään, jotta kesäaika ei muuta päivien määrää
+  const tamaPaiva = new Date(nyt.getFullYear(), nyt.getMonth(), nyt.getDate());
+  const vuodenPaiva = Math.round((tamaPaiva - vuodenAlku) / 86400000) + 1;
 
   // Edellisen kuukauden päivien määrä, päivä 0 on edellisen kuukauden viimeinen
   const edellisenKuukaudenPaivat = new Date(nyt.getFullYear(), nyt.getMonth(), 0).getDate();
