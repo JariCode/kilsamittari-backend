@@ -182,7 +182,13 @@ router.delete('/', async (req, res) => {
     await User.deleteOne({ _id: user._id });
 
     // Tyhjennetään istuntoeväste
-    res.clearCookie('token');
+    // Evästeen poisto vaatii samat asetukset kuin sen luonti
+    res.clearCookie('token', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+      partitioned: process.env.NODE_ENV === 'production'
+    });
 
     return res.status(200).json({ message: 'Tili poistettu' });
   } catch (err) {
