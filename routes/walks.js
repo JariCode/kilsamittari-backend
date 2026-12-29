@@ -2,9 +2,23 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const WalkEntry = require('../models/WalkEntry');
 const { vaadiKirjautuminen } = require('../middleware/auth');
+const { asiakkaanAvain } = require('../utils/clientIp');
 const { laskeKoonnit, laskeKeskiarvot, laskePalkinnot } = require('../utils/summary');
 
 const router = express.Router();
+
+// Yleinen raja kaikille pyynnöille ennen kirjautumisen tarkistusta
+// Rajaa myös tarkistuksen tekemien tietokantahakujen määrää
+const yleinenLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 1000,
+  keyGenerator: asiakkaanAvain,
+  message: { error: 'Liian monta pyyntöä. Yritä myöhemmin uudelleen.' },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+router.use(yleinenLimiter);
 
 // Kaikki reitit vaativat kirjautumisen
 router.use(vaadiKirjautuminen);

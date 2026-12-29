@@ -12,10 +12,7 @@ const { asetaIstuntoEvaste } = require('../utils/session');
 
 const router = express.Router();
 
-// Kaikki reitit vaativat kirjautumisen
-router.use(vaadiKirjautuminen);
-
-// Rajoitetaan profiilimuutosten tiheyttä
+// Rajoitetaan profiilimuutosten tiheyttä, raja tarkistetaan ennen kirjautumista
 const profiiliLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
@@ -26,6 +23,9 @@ const profiiliLimiter = rateLimit({
 });
 
 router.use(profiiliLimiter);
+
+// Kaikki reitit vaativat kirjautumisen
+router.use(vaadiKirjautuminen);
 
 // Vaihtaa käyttäjätunnuksen, vaatii nykyisen salasanan
 router.put('/username', async (req, res) => {

@@ -44,6 +44,16 @@ const registerLimiter = rateLimit({
   legacyHeaders: false
 });
 
+// Yleinen raja istunnon tarkistukselle ja uloskirjautumiselle
+const istuntoLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 1000,
+  keyGenerator: asiakkaanAvain,
+  message: { error: 'Liian monta pyyntöä. Yritä myöhemmin uudelleen.' },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
 // Sama virhe kaikille kelpaamattomille kutsuille, ei paljasteta syytä
 const KUTSUVIRHE = { error: 'Kutsu ei ole voimassa' };
 
@@ -187,7 +197,7 @@ router.post('/login', loginLimiter, async (req, res) => {
 });
 
 // Uloskirjautuminen
-router.post('/logout', async (req, res) => {
+router.post('/logout', istuntoLimiter, async (req, res) => {
   // Yritetään lukea käyttäjä tokenista lokitusta varten
   const token = req.cookies.token;
 
@@ -215,7 +225,7 @@ router.post('/logout', async (req, res) => {
 });
 
 // Palauttaa kirjautuneen käyttäjän tiedot
-router.get('/me', async (req, res) => {
+router.get('/me', istuntoLimiter, async (req, res) => {
   const token = req.cookies.token;
 
   if (!token) {

@@ -11,11 +11,7 @@ const { KUTSUN_VOIMASSAOLO, luoKutsukoodi, tiivistaKutsukoodi } = require('../ut
 
 const router = express.Router();
 
-// Kaikki reitit vaativat kirjautumisen ja admin-roolin
-router.use(vaadiKirjautuminen);
-router.use(vaadiAdmin);
-
-// Rajoitetaan admin-toimintojen tiheyttä
+// Rajoitetaan admin-toimintojen tiheyttä, raja tarkistetaan ennen kirjautumista
 const adminLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
@@ -26,6 +22,10 @@ const adminLimiter = rateLimit({
 });
 
 router.use(adminLimiter);
+
+// Kaikki reitit vaativat kirjautumisen ja admin-roolin
+router.use(vaadiKirjautuminen);
+router.use(vaadiAdmin);
 
 // Rooli varmistetaan kannasta kaikilla reiteillä, rajoittimen jälkeen
 // jotta myös tietokantahakujen määrä pysyy rajattuna
