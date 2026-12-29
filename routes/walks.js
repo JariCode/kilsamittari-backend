@@ -1,4 +1,5 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const WalkEntry = require('../models/WalkEntry');
 const { vaadiKirjautuminen } = require('../middleware/auth');
 const { laskeKoonnit, laskeKeskiarvot, laskePalkinnot } = require('../utils/summary');
@@ -7,6 +8,19 @@ const router = express.Router();
 
 // Kaikki reitit vaativat kirjautumisen
 router.use(vaadiKirjautuminen);
+
+// Lisäyksille ja poistoille yhteinen käyttäjäkohtainen raja, haku ilman rajaa
+const muutosLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  skip: (req) => req.method !== 'POST' && req.method !== 'DELETE',
+  keyGenerator: (req) => req.user.userId,
+  message: { error: 'Liian monta pyyntöä. Yritä myöhemmin uudelleen.' },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+router.use(muutosLimiter);
 
 // Hakee käyttäjän merkinnät päiväkohtaisesti yhteenlaskettuna sekä koonnit
 router.get('/', async (req, res) => {

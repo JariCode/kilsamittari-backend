@@ -8,6 +8,7 @@ const { vaadiKirjautuminen } = require('../middleware/auth');
 const { isValidUsername, isValidPassword } = require('../utils/validators');
 const { kirjaaLoki } = require('../utils/logger');
 const { asiakkaanAvain } = require('../utils/clientIp');
+const { asetaIstuntoEvaste } = require('../utils/session');
 
 const router = express.Router();
 
@@ -99,7 +100,12 @@ router.put('/password', async (req, res) => {
     }
 
     user.passwordHash = await bcrypt.hash(newPassword, 12);
+    // Uusi versio kirjaa muut laitteet ulos
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
+
+    // Nykyinen laite saa uuden tokenin ja pysyy kirjautuneena
+    asetaIstuntoEvaste(res, user);
 
     return res.status(200).json({ message: 'Salasana vaihdettu' });
   } catch (err) {

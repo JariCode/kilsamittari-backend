@@ -9,6 +9,7 @@ const { isValidUsername, isValidPassword } = require('../utils/validators');
 const { kirjaaLoki } = require('../utils/logger');
 const { onKelvollinenKutsukoodi, tiivistaKutsukoodi } = require('../utils/invites');
 const { asiakkaanAvain } = require('../utils/clientIp');
+const { asetaIstuntoEvaste, onVoimassaOlevaVersio } = require('../utils/session');
 
 const router = express.Router();
 
@@ -21,12 +22,6 @@ const VALETIIVISTE = bcrypt.hashSync(
   crypto.randomBytes(32).toString('hex'),
   BCRYPT_KIERROKSET
 );
-
-// Tokenin voimassaolo haetaan envistä, oletus 7 päivää
-const TOKEN_VOIMASSAOLO = process.env.JWT_EXPIRES_IN || '7d';
-
-// Evästeen maxAge millisekunteina, oletus 7 päivää
-const EVASTE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 
 // Bruteforce-suojaus kirjautumiselle, vain epäonnistuneet yritykset lasketaan
 const loginLimiter = rateLimit({
@@ -172,21 +167,7 @@ router.post('/login', loginLimiter, async (req, res) => {
       return res.status(401).json({ error: 'Väärät tunnukset' });
     }
 
-    const token = jwt.sign(
-      { userId: user._id, role: user.role },
-      process.env.JWT_SECRET,
-      { expiresIn: TOKEN_VOIMASSAOLO }
-    );
-
-    // Token httpOnly-evästeeseen
-    // Lax riittää, koska frontend ja backend ovat samaa sivustoa (jaricode.fi)
-    res.cookie('token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      partitioned: process.env.NODE_ENV === 'production',
-      maxAge: EVASTE_MAX_AGE
-    });
+    asetaIstuntoEvaste(res, user);
 
     // Päivitetään viimeisin kirjautumisaika käyttämättömien tilien seurantaa varten
     user.lastLogin = new Date();
@@ -241,19 +222,31 @@ router.get('/me', async (req, res) => {
     return res.status(401).json({ error: 'Ei kirjautunut' });
   }
 
+  let payload;
+
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await User.findById(payload.userId).select('username role').lean();
+    payload = jwt.verify(token, process.env.JWT_SECRET);
+  } catch (err) {
+    return res.status(401).json({ error: 'Istunto on vanhentunut' });
+  }
+
+  try {
+    const user = await User.findById(payload.userId).select('username role tokenVersion').lean();
 
     if (!user) {
       return res.status(401).json({ error: 'Käyttäjää ei löydy' });
+    }
+
+    if (!onVoimassaOlevaVersio(payload, user)) {
+      return res.status(401).json({ error: 'Istunto on vanhentunut' });
     }
 
     return res.status(200).json({
       user: { username: user.username, role: user.role }
     });
   } catch (err) {
-    return res.status(401).json({ error: 'Istunto on vanhentunut' });
+    console.error('Istunnon tarkistus epäonnistui', err);
+    return res.status(500).json({ error: 'Palvelinvirhe' });
   }
 });
 

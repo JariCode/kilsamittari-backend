@@ -1,21 +1,39 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { onVoimassaOlevaVersio } = require('../utils/session');
 
 // Tarkistaa evästeessä olevan tokenin ja liittää käyttäjätiedot pyyntöön
-function vaadiKirjautuminen(req, res, next) {
+// Käyttäjä haetaan kannasta, jotta poistettu tili ja mitätöity istunto hylätään
+async function vaadiKirjautuminen(req, res, next) {
   const token = req.cookies.token;
 
   if (!token) {
     return res.status(401).json({ error: 'Kirjautuminen vaaditaan' });
   }
 
+  let payload;
+
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = { userId: payload.userId, role: payload.role };
-    next();
+    payload = jwt.verify(token, process.env.JWT_SECRET);
   } catch (err) {
     return res.status(401).json({ error: 'Istunto on vanhentunut' });
   }
+
+  try {
+    const user = await User.findById(payload.userId).select('role tokenVersion').lean();
+
+    if (!user || !onVoimassaOlevaVersio(payload, user)) {
+      return res.status(401).json({ error: 'Istunto on vanhentunut' });
+    }
+
+    // Rooli otetaan kannasta, koska tokenissa voi olla vanha rooli
+    req.user = { userId: payload.userId, role: user.role };
+  } catch (err) {
+    console.error('Istunnon tarkistus epäonnistui', err);
+    return res.status(500).json({ error: 'Palvelinvirhe' });
+  }
+
+  return next();
 }
 
 // Sallii pääsyn vain ylläpitäjälle

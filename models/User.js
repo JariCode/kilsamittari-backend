@@ -17,6 +17,11 @@ const userSchema = new mongoose.Schema({
     enum: ['user', 'admin'],
     default: 'user'
   },
+  // Istuntojen versio, kasvatus kirjaa ulos kaikki aiemmin luodut istunnot
+  tokenVersion: {
+    type: Number,
+    default: 0
+  },
   // Apple Health -tuontiavaimen sha-256 hash, haettavissa suoraan
   importKeyHash: {
     type: String,

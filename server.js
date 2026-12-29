@@ -40,6 +40,12 @@ app.use((req, res, next) => {
   next();
 });
 
+// Vastauksissa on henkilökohtaisia tietoja, joten niitä ei tallenneta välimuistiin
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+
 // Piilotetaan express-tunniste kokonaan
 app.disable('x-powered-by');
 
@@ -100,9 +106,31 @@ app.use((req, res) => {
   res.status(404).json({ error: 'Reittiä ei löytynyt' });
 });
 
+// Virhetyypit, jotka tulevat pyynnön rungon jäsennyksestä
+const JASENNYSVIRHEET = new Set([
+  'charset.unsupported',
+  'encoding.unsupported',
+  'entity.parse.failed',
+  'entity.too.large',
+  'entity.verify.failed',
+  'request.aborted',
+  'request.size.invalid'
+]);
+
 // Keskitetty virhekäsittelijä, ei paljasta stack tracea käyttäjälle
 // Virheen tiedot menevät vain palvelimen lokiin
 app.use((err, req, res, next) => {
+  // Jäsennysvirhe voi sisältää pyynnön rungon, joten kirjataan vain tyyppi ja tila
+  if (JASENNYSVIRHEET.has(err?.type)) {
+    console.error('Pyynnön rungon jäsennys epäonnistui', err.type, err.status);
+
+    if (err.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'Pyyntö on liian suuri' });
+    }
+
+    return res.status(400).json({ error: 'Virheellinen pyyntö' });
+  }
+
   console.error('Käsittelemätön virhe', err);
   res.status(500).json({ error: 'Palvelinvirhe' });
 });

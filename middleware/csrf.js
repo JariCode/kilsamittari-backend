@@ -31,6 +31,20 @@ function csrfTokenEndpoint(req, res) {
   return res.status(200).json({ csrfToken: token });
 }
 
+// Vertaa tokeneita vakioajassa
+// Pituutta verrataan tavuina, koska erikoismerkki vie useamman tavun
+function ovatSamat(cookieToken, headerToken) {
+  if (typeof cookieToken !== 'string' || typeof headerToken !== 'string') {
+    return false;
+  }
+
+  const cookiePuskuri = Buffer.from(cookieToken, 'utf8');
+  const headerPuskuri = Buffer.from(headerToken, 'utf8');
+
+  return cookiePuskuri.length === headerPuskuri.length
+    && crypto.timingSafeEqual(cookiePuskuri, headerPuskuri);
+}
+
 function tarkistaCsrfToken(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
     return next();
@@ -39,15 +53,7 @@ function tarkistaCsrfToken(req, res, next) {
   const cookieToken = req.cookies[CSRF_COOKIE_NAME];
   const headerToken = req.get(CSRF_HEADER_NAME);
 
-  if (
-    typeof cookieToken !== 'string' ||
-    typeof headerToken !== 'string' ||
-    cookieToken.length !== headerToken.length ||
-    !crypto.timingSafeEqual(
-      Buffer.from(cookieToken, 'utf8'),
-      Buffer.from(headerToken, 'utf8')
-    )
-  ) {
+  if (!ovatSamat(cookieToken, headerToken)) {
     return res.status(403).json({ error: 'Virheellinen tai puuttuva CSRF-token' });
   }
 
