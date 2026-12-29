@@ -6,6 +6,7 @@ const Log = require('../models/Log');
 const Invite = require('../models/Invite');
 const { vaadiKirjautuminen, vaadiAdmin, vaadiAdminKannasta } = require('../middleware/auth');
 const { kirjaaLoki } = require('../utils/logger');
+const { asiakkaanAvain } = require('../utils/clientIp');
 const { KUTSUN_VOIMASSAOLO, luoKutsukoodi, tiivistaKutsukoodi } = require('../utils/invites');
 
 const router = express.Router();
@@ -18,6 +19,7 @@ router.use(vaadiAdmin);
 const adminLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
+  keyGenerator: asiakkaanAvain,
   message: { error: 'Liian monta pyyntöä. Yritä myöhemmin uudelleen.' },
   standardHeaders: true,
   legacyHeaders: false

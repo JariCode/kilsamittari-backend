@@ -1,5 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const User = require('../models/User');
@@ -7,8 +8,19 @@ const Invite = require('../models/Invite');
 const { isValidUsername, isValidPassword } = require('../utils/validators');
 const { kirjaaLoki } = require('../utils/logger');
 const { onKelvollinenKutsukoodi, tiivistaKutsukoodi } = require('../utils/invites');
+const { asiakkaanAvain } = require('../utils/clientIp');
 
 const router = express.Router();
+
+// Bcrypt-kierrokset, samat oikeille salasanoille ja valetiivisteelle
+const BCRYPT_KIERROKSET = 12;
+
+// Valetiiviste vertailuun, kun käyttäjätunnusta ei ole
+// Luodaan satunnaisesta arvosta, joten mikään tunnettu salasana ei täsmää
+const VALETIIVISTE = bcrypt.hashSync(
+  crypto.randomBytes(32).toString('hex'),
+  BCRYPT_KIERROKSET
+);
 
 // Tokenin voimassaolo haetaan envistä, oletus 7 päivää
 const TOKEN_VOIMASSAOLO = process.env.JWT_EXPIRES_IN || '7d';
@@ -16,10 +28,12 @@ const TOKEN_VOIMASSAOLO = process.env.JWT_EXPIRES_IN || '7d';
 // Evästeen maxAge millisekunteina, oletus 7 päivää
 const EVASTE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 
-// Bruteforce-suojaus kirjautumiselle
+// Bruteforce-suojaus kirjautumiselle, vain epäonnistuneet yritykset lasketaan
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 500,
+  max: 10,
+  skipSuccessfulRequests: true,
+  keyGenerator: asiakkaanAvain,
   message: { error: 'Liian monta yritystä. Yritä myöhemmin uudelleen.' },
   standardHeaders: true,
   legacyHeaders: false
@@ -29,6 +43,7 @@ const loginLimiter = rateLimit({
 const registerLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
+  keyGenerator: asiakkaanAvain,
   message: { error: 'Liian monta yritystä. Yritä myöhemmin uudelleen.' },
   standardHeaders: true,
   legacyHeaders: false
@@ -87,7 +102,7 @@ router.post('/register', registerLimiter, async (req, res) => {
     }
 
     // Salasanan hashaus
-    const passwordHash = await bcrypt.hash(password, 12);
+    const passwordHash = await bcrypt.hash(password, BCRYPT_KIERROKSET);
 
     const newUser = new User({
       username,
@@ -132,20 +147,28 @@ router.post('/register', registerLimiter, async (req, res) => {
 // Kirjautuminen
 router.post('/login', loginLimiter, async (req, res) => {
   try {
-    const { username, password } = req.body;
+    const { username, password } = req.body || {};
 
-    if (!username || !password) {
+    // Muu tyyppi kuin teksti hylätään ennen hakua ja vertailua
+    if (
+      typeof username !== 'string' ||
+      typeof password !== 'string' ||
+      !username ||
+      !password
+    ) {
       return res.status(400).json({ error: 'Käyttäjätunnus ja salasana vaaditaan' });
     }
 
     const user = await User.findOne({ username });
-    if (!user) {
-      // Ei paljasteta onko käyttäjätunnus olemassa
-      return res.status(401).json({ error: 'Väärät tunnukset' });
-    }
 
-    const passwordMatches = await bcrypt.compare(password, user.passwordHash);
-    if (!passwordMatches) {
+    // Vertailu tehdään myös ilman käyttäjää, jottei vastausaika tai virhe
+    // paljasta onko käyttäjätunnus olemassa
+    const passwordMatches = await bcrypt.compare(
+      password,
+      user ? user.passwordHash : VALETIIVISTE
+    );
+
+    if (!user || !passwordMatches) {
       return res.status(401).json({ error: 'Väärät tunnukset' });
     }
 
@@ -156,10 +179,11 @@ router.post('/login', loginLimiter, async (req, res) => {
     );
 
     // Token httpOnly-evästeeseen
+    // Lax riittää, koska frontend ja backend ovat samaa sivustoa (jaricode.fi)
     res.cookie('token', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+      sameSite: 'lax',
       partitioned: process.env.NODE_ENV === 'production',
       maxAge: EVASTE_MAX_AGE
     });
@@ -203,7 +227,7 @@ router.post('/logout', async (req, res) => {
   res.clearCookie('token', {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+    sameSite: 'lax',
     partitioned: process.env.NODE_ENV === 'production'
   });
   return res.status(200).json({ message: 'Uloskirjautuminen onnistui' });

@@ -10,7 +10,7 @@ function csrfCookieOptions() {
   return {
     httpOnly: false,
     secure: isProduction,
-    sameSite: isProduction ? 'none' : 'lax',
+    sameSite: 'lax',
     partitioned: isProduction,
     maxAge: CSRF_MAX_AGE
   };

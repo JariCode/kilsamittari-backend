@@ -7,6 +7,7 @@ const WalkEntry = require('../models/WalkEntry');
 const { vaadiKirjautuminen } = require('../middleware/auth');
 const { isValidUsername, isValidPassword } = require('../utils/validators');
 const { kirjaaLoki } = require('../utils/logger');
+const { asiakkaanAvain } = require('../utils/clientIp');
 
 const router = express.Router();
 
@@ -17,6 +18,7 @@ router.use(vaadiKirjautuminen);
 const profiiliLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
+  keyGenerator: asiakkaanAvain,
   message: { error: 'Liian monta yritystä. Yritä myöhemmin uudelleen.' },
   standardHeaders: true,
   legacyHeaders: false
@@ -186,7 +188,7 @@ router.delete('/', async (req, res) => {
     res.clearCookie('token', {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+      sameSite: 'lax',
       partitioned: process.env.NODE_ENV === 'production'
     });
 

@@ -5,11 +5,13 @@ const router = express.Router();
 
 const User = require('../models/User');
 const WalkEntry = require('../models/WalkEntry');
+const { asiakkaanAvain } = require('../utils/clientIp');
 
 // Rajoitetaan tuontipyyntöjen tiheyttä, estää avaimen arvailun
 const healthLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 60,
+  keyGenerator: asiakkaanAvain,
   message: { error: 'Liian monta pyyntöä. Yritä myöhemmin uudelleen.' },
   standardHeaders: true,
   legacyHeaders: false
