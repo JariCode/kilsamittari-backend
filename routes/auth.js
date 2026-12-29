@@ -3,8 +3,10 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const User = require('../models/User');
+const Invite = require('../models/Invite');
 const { isValidUsername, isValidPassword } = require('../utils/validators');
 const { kirjaaLoki } = require('../utils/logger');
+const { onKelvollinenKutsukoodi, tiivistaKutsukoodi } = require('../utils/invites');
 
 const router = express.Router();
 
@@ -23,10 +25,48 @@ const loginLimiter = rateLimit({
   legacyHeaders: false
 });
 
-// Rekisteröinti
-router.post('/register', async (req, res) => {
+// Kutsukoodien arvailun ja massarekisteröinnin esto
+const registerLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { error: 'Liian monta yritystä. Yritä myöhemmin uudelleen.' },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+// Sama virhe kaikille kelpaamattomille kutsuille, ei paljasteta syytä
+const KUTSUVIRHE = { error: 'Kutsu ei ole voimassa' };
+
+// Hakuehto käyttämättömälle ja voimassa olevalle kutsulle
+function avoinKutsu(codeHash) {
+  return { codeHash, usedAt: null, expiresAt: { $gt: new Date() } };
+}
+
+// Vapauttaa varatun kutsun, ei peitä alkuperäistä virhettä jos vapautus epäonnistuu
+async function vapautaKutsu(kutsuId) {
   try {
-    const { username, password } = req.body;
+    await Invite.updateOne({ _id: kutsuId }, { $set: { usedAt: null } });
+  } catch (err) {
+    console.error('Kutsun vapautus epäonnistui', err);
+  }
+}
+
+// Rekisteröinti, vaatii voimassa olevan kutsun
+router.post('/register', registerLimiter, async (req, res) => {
+  try {
+    // Body puuttuu kokonaan jos pyynnössä ei ole jsonia
+    const { username, password, inviteCode } = req.body || {};
+
+    // Kutsu tarkistetaan ensin, jottei vastaus kerro mitään käyttäjätunnuksista
+    if (!onKelvollinenKutsukoodi(inviteCode)) {
+      return res.status(403).json(KUTSUVIRHE);
+    }
+
+    const codeHash = tiivistaKutsukoodi(inviteCode);
+
+    if (!await Invite.exists(avoinKutsu(codeHash))) {
+      return res.status(403).json(KUTSUVIRHE);
+    }
 
     if (!username || !password) {
       return res.status(400).json({ error: 'Käyttäjätunnus ja salasana vaaditaan' });
@@ -55,7 +95,29 @@ router.post('/register', async (req, res) => {
       role: 'user'
     });
 
-    await newUser.save();
+    // Varataan kutsu atomisesti, vain yksi samanaikaisista pyynnöistä onnistuu
+    const kutsu = await Invite.findOneAndUpdate(
+      avoinKutsu(codeHash),
+      { $set: { usedAt: new Date() } }
+    );
+
+    if (!kutsu) {
+      return res.status(403).json(KUTSUVIRHE);
+    }
+
+    // Kutsu vapautetaan vain jos itse tilin tallennus epäonnistuu
+    try {
+      await newUser.save();
+    } catch (err) {
+      await vapautaKutsu(kutsu._id);
+
+      // Toinen pyyntö ehti varata saman tunnuksen tarkistuksen jälkeen
+      if (err.code === 11000) {
+        return res.status(409).json({ error: 'Käyttäjätunnus on jo käytössä' });
+      }
+
+      throw err;
+    }
 
     // Kirjataan rekisteröinti lokiin
     await kirjaaLoki('register', newUser.username);

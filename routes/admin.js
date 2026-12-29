@@ -3,8 +3,10 @@ const rateLimit = require('express-rate-limit');
 const User = require('../models/User');
 const WalkEntry = require('../models/WalkEntry');
 const Log = require('../models/Log');
-const { vaadiKirjautuminen, vaadiAdmin } = require('../middleware/auth');
+const Invite = require('../models/Invite');
+const { vaadiKirjautuminen, vaadiAdmin, vaadiAdminKannasta } = require('../middleware/auth');
 const { kirjaaLoki } = require('../utils/logger');
+const { KUTSUN_VOIMASSAOLO, luoKutsukoodi, tiivistaKutsukoodi } = require('../utils/invites');
 
 const router = express.Router();
 
@@ -22,6 +24,10 @@ const adminLimiter = rateLimit({
 });
 
 router.use(adminLimiter);
+
+// Rooli varmistetaan kannasta kaikilla reiteillä, rajoittimen jälkeen
+// jotta myös tietokantahakujen määrä pysyy rajattuna
+router.use(vaadiAdminKannasta);
 
 // Hakee kaikki käyttäjät
 router.get('/users', async (req, res) => {
@@ -150,6 +156,79 @@ router.delete('/users/:id', async (req, res) => {
     return res.status(200).json({ message: 'Käyttäjä poistettu' });
   } catch (err) {
     console.error('Käyttäjän poisto epäonnistui', err);
+    return res.status(500).json({ error: 'Palvelinvirhe' });
+  }
+});
+
+// Luo uuden rekisteröintikutsun
+router.post('/invites', async (req, res) => {
+  try {
+    const koodi = luoKutsukoodi();
+    const luotu = new Date();
+
+    // Tallennetaan vain sha-256 hash, ei selkokielistä koodia
+    const kutsu = await Invite.create({
+      codeHash: tiivistaKutsukoodi(koodi),
+      createdAt: luotu,
+      expiresAt: new Date(luotu.getTime() + KUTSUN_VOIMASSAOLO)
+    });
+
+    // Lokiin vain kutsun tunniste, ei koodia eikä hashia
+    await kirjaaLoki('invite_create', req.user.username, null, `Kutsu ${kutsu._id}`);
+
+    // Selkokielinen koodi palautetaan vain tässä, kerran
+    return res.status(201).json({
+      message: 'Kutsu luotu',
+      inviteCode: koodi,
+      invite: {
+        _id: kutsu._id,
+        createdAt: kutsu.createdAt,
+        expiresAt: kutsu.expiresAt
+      }
+    });
+  } catch (err) {
+    console.error('Kutsun luonti epäonnistui', err);
+    return res.status(500).json({ error: 'Palvelinvirhe' });
+  }
+});
+
+// Hakee avoimet kutsut eli käyttämättömät ja voimassa olevat, uusin ensin
+router.get('/invites', async (req, res) => {
+  try {
+    const invites = await Invite
+      .find({ usedAt: null, expiresAt: { $gt: new Date() } })
+      .select('createdAt expiresAt')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({ invites });
+  } catch (err) {
+    console.error('Kutsujen haku epäonnistui', err);
+    return res.status(500).json({ error: 'Palvelinvirhe' });
+  }
+});
+
+// Peruu käyttämättömän kutsun
+router.delete('/invites/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!/^[a-f\d]{24}$/i.test(id)) {
+      return res.status(400).json({ error: 'Virheellinen tunniste' });
+    }
+
+    // Ehto samassa kutsussa, jottei juuri käytettyä kutsua poisteta
+    const kutsu = await Invite.findOneAndDelete({ _id: id, usedAt: null });
+
+    if (!kutsu) {
+      return res.status(404).json({ error: 'Avointa kutsua ei löytynyt' });
+    }
+
+    await kirjaaLoki('invite_cancel', req.user.username, null, `Kutsu ${kutsu._id}`);
+
+    return res.status(200).json({ message: 'Kutsu peruttu' });
+  } catch (err) {
+    console.error('Kutsun peruminen epäonnistui', err);
     return res.status(500).json({ error: 'Palvelinvirhe' });
   }
 });

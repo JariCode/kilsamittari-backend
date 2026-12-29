@@ -2,11 +2,11 @@ const mongoose = require('mongoose');
 
 // Lokimerkintä admin-paneelia varten
 const logSchema = new mongoose.Schema({
-  // Mitä tehtiin: register, login, logout, role_change, delete_user
+  // Mitä tehtiin: register, login, logout, role_change, delete_user, delete_self, invite_create, invite_cancel
   action: {
     type: String,
     required: true,
-    enum: ['register', 'login', 'logout', 'role_change', 'delete_user', 'delete_self']
+    enum: ['register', 'login', 'logout', 'role_change', 'delete_user', 'delete_self', 'invite_create', 'invite_cancel']
   },
   // Kuka teki toiminnon, tallennetaan nimi tekstinä
   actorUsername: {
